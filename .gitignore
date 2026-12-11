@@ -1,0 +1,4 @@
+# Figures written when the notebook runs
+*.pdf
+.ipynb_checkpoints/
+.DS_Store
