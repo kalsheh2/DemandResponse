@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demand response simulator</title>
+<meta name="claude:search" content="An interactive simulator for a multi-period demand response Stackelberg game between electricity companies and consumers. Pick a case study or drag the hourly power availability bars, set budgets and company counts, and see equilibrium prices, demand and consumer payments against real pilot tariffs. A second panel runs the distributed price-update algorithm and charts its convergence. Styled like an engineering datasheet with a cobalt title strip and fine-ruled charts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* VOICE work: a research tool shown to colleagues, exact and calm
+   IDEA an engineering datasheet for a power market: title strip, ruled panels, exact figures
+   PICTURE the 24-hour equilibrium price curve against the pilot tariff, live as inputs move
+   COLOUR white ground, ink, cobalt strip and accent, pale cobalt zones; company hues from the validated palette
+   TYPE Space Grotesk 600 for titles and figures + Inter for text
+   LAYOUT laptop: finding + figures, price chart two-thirds beside controls, three panels below; phone: title, chart, controls */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#10131a,#e8ebf5);--mute:light-dark(#555c6b,#9aa1b5);--line:light-dark(#dde2ee,#232b42);--zone:light-dark(#eef2ff,#11172e);--acc:light-dark(#1240e0,#7b96ff);--strip:light-dark(#1240e0,#13226e);--good:light-dark(#0a8a1f,#0aac23);--bad:light-dark(#c8302f,#eb6263);--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.05;margin:0}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.strip{background:var(--strip);color:#fff;padding-block:16px}
+.strip .in{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+.strip h1{font-size:20px}
+.strip p{margin:0;font-size:14px;opacity:.85}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;cursor:pointer}
+.seg button[aria-pressed=true]{background:#fff;color:#1240e0}
+.seg button:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.strip .seg button:focus-visible{outline-color:#fff}
+#head{font-size:clamp(30px,4vw,46px);max-width:24ch;text-wrap:balance}
+.sub{color:var(--mute);margin:10px 0 0;max-width:70ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));border-top:2px solid var(--ink);margin-top:22px}
+.kpi{padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}
+.kpi b{display:block;font:600 clamp(22px,2.6vw,30px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap}
+.kpi span{font-size:14px;color:var(--mute)}
+.top{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:20px;margin-top:22px}
+.pn{border:1px solid var(--line);padding:16px;background:var(--bg)}
+.pn h3{font-size:18px;margin-bottom:4px}
+.pn .note{font-size:14px;color:var(--mute);margin:0 0 8px}
+.leg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mute);margin:4px 0 6px}
+.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+.fig{position:relative;min-height:340px}
+.fig.s{min-height:250px}
+.top>.pn:first-child{display:flex;flex-direction:column}
+.top>.pn:first-child .fig{flex:1}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
+svg text{font:13px Inter,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .lb{fill:var(--ink);font-weight:500}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);padding:6px 10px;font-size:13px;line-height:1.45;display:none;z-index:2;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap}
+.tip b{font-weight:600}
+.rows{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;gap:10px}
+.row{display:grid;grid-template-columns:8em minmax(0,1fr) 6em;gap:10px;align-items:center;font-size:14px}
+.row .bar{height:22px;border-radius:0 4px 4px 0}
+.row .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ctl{display:grid;gap:14px;align-content:start}
+.ctl h3{font-size:18px}
+.f label,.f .lab{display:block;font-size:14px;font-weight:500;margin-bottom:4px}
+.f small{display:block;color:var(--mute);font-size:13px;margin-top:3px}
+input[type=number],textarea{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--mute);padding:9px 10px;width:100%;min-height:44px}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:44px}
+.pill{display:flex;flex-wrap:wrap;gap:4px}
+.pill button,.btn{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.pill button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:hover,.pill button:hover{border-color:var(--acc)}
+.shares{display:grid;grid-template-columns:repeat(auto-fit,minmax(4.5em,1fr));gap:6px}
+.shares input{padding:8px 6px}
+.warn{border-left:3px solid var(--bad);padding:6px 10px;font-size:14px;display:none;margin-top:8px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;margin-top:20px}
+.zone{background:var(--zone)}
+h2{font-size:clamp(26px,3vw,34px);margin-bottom:8px}
+.algo{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2fr) minmax(0,2fr);gap:20px;margin-top:18px}
+#astat{font:600 18px/1.35 "Space Grotesk",sans-serif;margin:0}
+.model{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px 40px;margin-top:12px}
+.model h3{font-size:18px;margin:14px 0 4px}
+.model p{margin:0 0 6px;max-width:70ch}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}
+details{border-top:1px solid var(--line);margin-top:24px;padding-top:12px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.paste{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+textarea{min-height:90px;font-size:14px}
+#perr{color:var(--bad);font-size:14px;min-height:1.4em}
+.refs{font-size:14px;color:var(--mute)}
+.refs p{margin:0 0 8px;max-width:90ch}
+a{color:var(--acc)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.algo{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.row .bar{transition:width .25s}}
+</style>
+</head>
+<body>
+<header class="strip band"><div class="in">
+  <div><h1>Multi-period demand response</h1><p>Stackelberg game between utility companies and consumers</p></div>
+  <div class="seg" id="presets" role="group" aria-label="Case study">
+    <button data-p="ecogrid">EcoGrid EU</button><button data-p="dutch">Dutch pilot</button><button data-p="four">Four companies</button>
+  </div>
+</div></header>
+
+<main>
+<section class="band"><div class="in">
+  <h2 id="head" aria-live="polite">Computing the equilibrium</h2>
+  <p class="sub" id="subline"></p>
+  <div class="kpis" id="kpis"></div>
+  <div class="top">
+    <div class="pn">
+      <h3 id="ptitle">Equilibrium price by hour</h3>
+      <div class="leg" id="pleg"></div>
+      <div class="fig" id="fPrice"><svg role="img" aria-label="Price chart"></svg><div class="rows"></div><div class="tip"></div></div>
+    </div>
+    <div class="pn ctl">
+      <h3>Market setup</h3>
+      <div class="f"><label for="iN">Consumers, N</label><input type="number" id="iN" min="1" step="1"></div>
+      <div class="f"><span class="lab">Companies, K</span><div class="pill" id="iK"><button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-k="4">4</button></div>
+        <div id="sharesBox"><small>Share of available power per company</small><div class="shares" id="shares"></div></div></div>
+      <div class="f"><span class="lab">Consumer budget, B<sub>n</sub></span>
+        <div class="pill" id="iBm"><button data-m="thm">From Theorem 1</button><button data-m="set">Set it</button></div>
+        <div style="margin-top:8px"><label for="iB">Average budget (<span class="cur"></span>)</label><input type="number" id="iB" min="0" step="0.1"></div>
+        <div style="margin-top:8px"><label for="iSp">Budget spread across five consumer groups: <span id="spv"></span></label><input type="range" id="iSp" min="0" max="100" step="1"><small id="groups"></small></div>
+        <div class="warn" id="warn"></div></div>
+      <button class="btn" id="reset">Reset to case study</button>
+    </div>
+  </div>
+  <div class="three">
+    <div class="pn"><h3>Power available, G(t)</h3><p class="note">Drag the bars to change supply. Prices respond live.</p><div class="leg" id="gleg"></div>
+      <div class="fig s" id="fPow"><svg role="img" aria-label="Power availability, editable"></svg><div class="tip"></div></div></div>
+    <div class="pn"><h3 id="dtitle">Demand per consumer</h3><p class="note" id="dnote"></p><div class="leg" id="dleg"></div>
+      <div class="fig s" id="fDem"><svg role="img" aria-label="Demand per consumer"></svg><div class="rows"></div><div class="tip"></div></div></div>
+    <div class="pn"><h3 id="ytitle">Cumulative consumer payments</h3><p class="note" id="ynote"></p><div class="leg" id="yleg"></div>
+      <div class="fig s" id="fPay"><svg role="img" aria-label="Cumulative payments"></svg><div class="rows"></div><div class="tip"></div></div></div>
+  </div>
+</div></section>
+
+<section class="band zone"><div class="in">
+  <h2>Distributed algorithm</h2>
+  <p class="sub" style="margin-top:0">Companies never see consumer budgets. Each one nudges its price toward clearing its own supply, \(p \leftarrow p + (\sum_n d_n - G)/\epsilon\) with \(\epsilon = (G+N)/p + \delta\). A larger \(\delta\) takes smaller, safer steps.</p>
+  <div class="algo">
+    <div class="pn ctl">
+      <p id="astat" aria-live="polite"></p>
+      <div class="f"><label for="iD">Damping δ = <span id="dv"></span></label><input type="range" id="iD" min="0" max="50" step="1"><small>0 makes each update a direct best response</small></div>
+      <div class="f"><label for="iP0">Starting price (<span class="cur"></span>/kWh)</label><input type="number" id="iP0" min="0.01" step="0.1"></div>
+      <div class="f"><label for="iIt">Iterations: <span id="itv"></span></label><input type="range" id="iIt" min="10" max="200" step="5"></div>
+    </div>
+    <div class="pn"><h3>Prices by iteration</h3><p class="note" id="cnote"></p><div class="leg" id="cleg"></div>
+      <div class="fig s" id="fConv"><svg role="img" aria-label="Price trajectories"></svg><div class="tip"></div></div></div>
+    <div class="pn"><h3>Distance to equilibrium</h3><p class="note">Largest relative gap to the closed-form price, log scale</p><div class="leg" id="eleg"></div>
+      <div class="fig s" id="fErr"><svg role="img" aria-label="Convergence error by damping"></svg><div class="tip"></div></div></div>
+  </div>
+</div></section>
+
+<section class="band" id="model"><div class="in">
+  <h2>Consumers spend their whole budget, so revenue equals \(\sum_n B_n\)</h2>
+  <div class="model">
+    <div>
+      <h3>Consumers follow</h3>
+      <p>Each consumer \(n\) splits demand across companies \(k\) and periods \(t\) to maximise a log utility within budget \(B_n\) (with \(\gamma_n=\zeta_n=1\)):</p>
+      $$\max_{d\ge 0}\ \sum_{k,t}\ln\big(1+d_{n,k}(t)\big)\quad\text{s.t.}\ \sum_{k,t}p_k(t)\,d_{n,k}(t)\le B_n$$
+      <p>The optimal response is</p>
+      $$d^*_{n,k}(t)=\frac{B_n+\sum_{k',t'}p_{k'}(t')}{KT\,p_k(t)}-1$$
+      <h3>Companies lead</h3>
+      <p>Company \(k\) maximises revenue \(\sum_t p_k(t)\sum_n d_{n,k}(t)\) without selling more than \(G_k(t)\). The Nash equilibrium among companies has the closed form</p>
+      $$p^*_k(t)=\frac{\sum_n B_n}{\big(G_k(t)+N\big)\Big(KT-\sum_{k',t'}\frac{N}{G_{k'}(t')+N}\Big)}$$
+    </div>
+    <div>
+      <h3>What the closed form says</h3>
+      <p>Price in each hour falls as that hour's supply rises, and every hour clears exactly: total demand equals \(G_k(t)\). Total payments equal total budget, so the budget level sets the price level and supply sets the shape.</p>
+      <h3>Budgets in the case studies</h3>
+      <p>Following Theorem 1, the notebook sets each consumer's budget from total energy \(E=\sum_{k,t}G_k(t)\) and the pilot's reference prices \(\hat p(t)\):</p>
+      $$B=\frac{E/N+KT}{\sum_{k,t}\frac{1}{KT\,\hat p(t)}}-\sum_{k,t}\hat p(t)$$
+      <h3>Distributed updates</h3>
+      $$p^{(i+1)}_k(t)=p^{(i)}_k(t)+\frac{\sum_n d^{(i)}_{n,k}(t)-G_k(t)}{\epsilon^{(i)}_{k,t}},\quad \epsilon^{(i)}_{k,t}=\frac{G_k(t)+N}{p^{(i)}_k(t)}+\delta$$
+      <p>Prices update one company and period at a time, each step using the latest prices.</p>
+    </div>
+  </div>
+  <details>
+    <summary>Use your own supply and price data</summary>
+    <div class="paste">
+      <div class="f"><label for="tG">Power available per period, kW (comma or space separated)</label><textarea id="tG"></textarea></div>
+      <div class="f"><label for="tP">Reference price per period, optional (same length)</label><textarea id="tP"></textarea></div>
+    </div>
+    <p id="perr"></p>
+    <div class="pill"><button class="btn" id="apply">Apply data</button><button class="btn" id="copy">Copy results as CSV</button></div>
+  </details>
+</div></section>
+
+<footer class="band zone refs"><div class="in">
+  <p>K. Alshehri, J. Liu, X. Chen, and T. Başar. A Stackelberg game for multi-period demand response management in the smart grid. Proc. 54th IEEE CDC, Osaka, 2015, pp. 5889–5894.</p>
+  <p>K. Alshehri, J. Liu, X. Chen, and T. Başar. A game-theoretic method for multi-period demand response: revenue maximization, power allocation, and asymptotic behavior. <a href="https://arxiv.org/abs/1710.00145">arXiv:1710.00145</a></p>
+  <p>Hourly supply and prices for EcoGrid EU (Bornholm) and the Dutch pilot are the values used in the accompanying notebook.</p>
+</div></footer>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const ECO_G=[1900,1800,1900,2000,2200,2400,2450,2400,2350,2375,2375,2400,2550,2700,2650,2550,2450,2350,2250,2150,2100,2000,1850,1900];
+const ECO_P=[230,280,230,230,250,370,360,370,380,360,350,330,355,370,350,330,270,310,250,230,220,240,300,240].map(v=>v/1000);
+const DUT_G=[300,280,260,240,220,210,200,230,400,410,415,420,430,425,420,415,400,420,600,450,440,430,380,370].map(w=>77*w/1000);
+const DUT_P=[0.162,0.16,0.15,0.145,0.143,0.145,0.15,0.157,0.156,0.155,0.15,0.145,0.14,0.135,0.12,0.13,0.135,0.18,0.22,0.28,0.36,0.3,0.275,0.215];
+const PRE={
+  ecogrid:{label:'EcoGrid EU',N:2000,shares:[1],G:ECO_G,ref:ECO_P,cur:'DKK',bMode:'thm',bMean:7.5,spread:0,delta:1000,p0:0.5,iters:40},
+  dutch:{label:'Dutch pilot',N:77,shares:[1],G:DUT_G,ref:DUT_P,cur:'EUR',bMode:'thm',bMean:1.1,spread:0,delta:100,p0:0.5,iters:50},
+  four:{label:'Four companies',N:2000,shares:[36,16,5,2],G:[sum(ECO_G)],ref:null,cur:'DKK',bMode:'set',bMean:6,spread:1,delta:1000,p0:5,iters:40}
+};
+const CAT=['var(--c1)','var(--c2)','var(--c3)','var(--c4)'];
+const KEY='dr-sim-v1';
+let S, R, dragMax=null, dragging=false;
+const clone=o=>JSON.parse(JSON.stringify(o));
+function load(k){S=clone(PRE[k]);S.key=k;}
+try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&Array.isArray(v.G)&&v.G.length&&v.N>0&&Array.isArray(v.shares))S=v;}catch(e){}
+if(!S)load('ecogrid');
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+const fmt=(v,d)=>{if(!Number.isFinite(v))return '–';if(v===0&&d==null)return '0';const a=Math.abs(v);if(d!=null)return v.toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d});return a>=1000?Math.round(v).toLocaleString('en'):a>=100?v.toFixed(0):a>=10?v.toFixed(1):a>=1?v.toFixed(2):v.toFixed(3)};
+const hr=t=>R.T===24?String(t).padStart(2,'0')+':00':'Period '+(t+1);
+const delta=pos=>pos<=0?0:Math.round(10**(pos/10));
+
+function thmB(s){if(!s.ref)return null;const K=s.shares.length,T=s.G.length,E=sum(s.G);
+  return (E/s.N+K*T)/(K*sum(s.ref.map(p=>1/(K*T*p))))-K*sum(s.ref);}
+
+function solve(s){
+  const T=s.G.length,K=s.shares.length,N=s.N,sh=sum(s.shares)||1;
+  const Gk=s.shares.map(w=>s.G.map(g=>g*w/sh));
+  const B=s.bMode==='thm'&&s.ref?thmB(s):s.bMean;
+  const groups=[-2,-1,0,1,2].map(j=>B+j*s.spread);
+  const SB=N*B, den=K*T-sum(Gk.flat().map(g=>N/(g+N)));
+  const P=Gk.map(r=>r.map(g=>SB/(g+N)/den));
+  const SP=sum(P.flat());
+  const dem=b=>s.G.map((_,t)=>sum(P.map(r=>(b+SP)/(K*T*r[t])-1)));
+  const pay=s.G.map((_,t)=>sum(P.map((r,k)=>r[t]*Gk[k][t])));
+  const avg=pay.map((p,t)=>p/s.G[t]);
+  const refPay=s.ref?s.G.map((g,t)=>g*s.ref[t]):null;
+  const minD=Math.min(...P.flat().map(p=>(groups[0]+SP)/(K*T*p)-1));
+  return {T,K,N,Gk,B,groups,SB,P,SP,dem,pay,avg,refPay,minD};
+}
+
+function iterate(Gk,N,SB,d,p0,iters,pstar){
+  const K=Gk.length,T=Gk[0].length;
+  const P=Gk.map(r=>r.map(()=>p0)),H=Gk.map(r=>r.map(()=>[p0]));
+  let SP=sum(P.flat()),fail=0;const err=[];
+  const e=()=>Math.max(...P.flatMap((r,k)=>r.map((p,t)=>Math.abs(p-pstar[k][t])/pstar[k][t])));
+  err.push(e());
+  for(let i=1;i<iters&&!fail;i++){
+    for(let t=0;t<T&&!fail;t++)for(let k=0;k<K;k++){
+      const p=P[k][t],D=(SB+N*SP)/(K*T*p)-N,eps=(Gk[k][t]+N)/p+d,np=p+(D-Gk[k][t])/eps;
+      if(!Number.isFinite(np)||np<=0){fail=i;break}
+      SP+=np-p;P[k][t]=np;
+    }
+    if(fail)break;
+    P.forEach((r,k)=>r.forEach((p,t)=>H[k][t].push(p)));err.push(e());
+  }
+  return {H,err,fail};
+}
+
+/* ---------- drawing ---------- */
+function nice(lo,hi,n){const r=(hi-lo)||Math.abs(hi)||1,st=10**Math.floor(Math.log10(r/n)),e=r/n/st;
+  const step=st*(e<1.5?1:e<3?2:e<7?5:10);const a=Math.floor(lo/step)*step,b=Math.ceil(hi/step)*step,out=[];
+  for(let v=a;v<=b+step/2;v+=step)out.push(+v.toFixed(10));return out;}
+const sup=v=>v===0?'1':'10'+String(v).replace('-','⁻').replace(/\d/g,c=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[c]);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+function lineChart(el,o){
+  const s=el.querySelector('svg'),tip=el.querySelector('.tip'),rows=el.querySelector('.rows');
+  s.style.display='';if(rows)rows.style.display='none';
+  const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+  const narrow=W<520,n=o.n,lab=o.series.filter(x=>x.lab);
+  const m={l:58,r:lab.length&&!narrow?(o.rw||100):16,t:12,b:32};
+  const tr=o.log?v=>Math.log10(Math.max(v,1e-12)):v=>v;
+  const all=o.series.flatMap(x=>x.v.filter(Number.isFinite).map(tr));
+  if(!all.length){s.innerHTML='';return}
+  let lo=Math.min(...all),hi=Math.max(...all);
+  if(o.zero)lo=Math.min(0,lo);
+  let ticks;
+  if(o.log){lo=Math.max(Math.floor(lo),-12);hi=Math.ceil(hi);if(hi<=lo)hi=lo+1;const st=Math.ceil((hi-lo)/5);ticks=[];for(let v=lo;v<=hi;v+=st)ticks.push(v);}
+  else{if(!o.zero){const p=(hi-lo||Math.abs(hi)||1)*.06;lo-=p;hi+=p;}ticks=nice(lo,hi,narrow?4:5);lo=ticks[0];hi=ticks[ticks.length-1];}
+  const pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const X=i=>m.l+(n>1?i/(n-1)*pw:pw/2),Yt=v=>m.t+(1-(v-lo)/(hi-lo))*ph,Y=v=>Yt(Math.max(lo,Math.min(hi,tr(v))));
+  let h='';
+  ticks.forEach(v=>{h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Yt(v)}" y2="${Yt(v)}" stroke="var(--line)"/><text x="${m.l-8}" y="${Yt(v)+4}" text-anchor="end">${o.log?sup(v):o.yf(v)}</text>`});
+  const xs=o.xt(narrow);
+  xs.forEach(i=>{h+=`<text x="${X(i)}" y="${H-10}" text-anchor="middle">${o.xl(i)}</text>`});
+  h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${m.t+ph}" y2="${m.t+ph}" stroke="var(--mute)"/>`;
+  if(o.fill){const[a,b]=o.fill;for(let i=0;i<n-1;i++){const up=b.v[i]+b.v[i+1]>=a.v[i]+a.v[i+1];
+    h+=`<polygon points="${X(i)},${Y(a.v[i])} ${X(i+1)},${Y(a.v[i+1])} ${X(i+1)},${Y(b.v[i+1])} ${X(i)},${Y(b.v[i])}" fill="${up?'var(--good)':'var(--bad)'}" opacity=".16"/>`}}
+  o.series.forEach(x=>{let d='',pen=false;x.v.forEach((v,i)=>{if(!Number.isFinite(v)){pen=false;return}d+=(pen?'L':'M')+X(i).toFixed(1)+','+Y(v).toFixed(1);pen=true});
+    h+=`<path d="${d}" fill="none" stroke="${x.c}" stroke-width="${x.w||2}" stroke-linejoin="round" stroke-linecap="round" opacity="${x.op||1}"${x.dash?' stroke-dasharray="5 4"':''}/>`;
+    if(n===1||x.dots)x.v.forEach((v,i)=>{if(Number.isFinite(v))h+=`<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="${x.c}" stroke="var(--bg)" stroke-width="2"/>`});});
+  if(lab.length&&!narrow){const L=lab.map(x=>{let i=x.v.length-1;while(i>0&&!Number.isFinite(x.v[i]))i--;return{x,y:Y(x.v[i])}}).sort((a,b)=>a.y-b.y);
+    for(let i=1;i<L.length;i++)if(L[i].y-L[i-1].y<16)L[i].y=L[i-1].y+16;
+    L.forEach(l=>{h+=`<text class="lb" x="${W-m.r+8}" y="${l.y+4}">${esc(l.x.n)}</text>`});}
+  h+=`<line id="gd" y1="${m.t}" y2="${m.t+ph}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/>`;
+  s.innerHTML=h;
+  const gd=s.querySelector('#gd');
+  el.onpointermove=e=>{const r=s.getBoundingClientRect(),x=e.clientX-r.left;
+    const i=Math.max(0,Math.min(n-1,Math.round(n>1?(x-m.l)/pw*(n-1):0)));
+    gd.setAttribute('x1',X(i));gd.setAttribute('x2',X(i));gd.setAttribute('visibility','visible');
+    tip.innerHTML=`<b>${esc(o.xl(i,true))}</b><br>`+(o.tip?o.tip(i):o.series.filter(x=>!x.notip).map(x=>`${esc(x.n)}: <b>${o.tf(x.v[i])}</b>`).join('<br>'));
+    tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=(X(i)+12+tw>W?X(i)-12-tw:X(i)+12)+'px';tip.style.top=m.t+'px';};
+  el.onpointerleave=()=>{tip.style.display='none';gd.setAttribute('visibility','hidden')};
+}
+
+function barRows(el,rows,f){
+  const s=el.querySelector('svg'),box=el.querySelector('.rows');s.style.display='none';box.style.display='flex';
+  el.onpointermove=null;const mx=Math.max(...rows.map(r=>Math.abs(r.v)))||1;
+  box.innerHTML=rows.map(r=>`<div class="row"><span>${esc(r.n)}</span><div class="bar" style="width:${Math.max(1,r.v/mx*100)}%;background:${r.c}"></div><span class="v">${f(r.v)}</span></div>`).join('');
+}
+
+function powChart(el){
+  const s=el.querySelector('svg'),tip=el.querySelector('.tip');const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+  const T=R.T,K=R.K,m={l:58,r:16,t:12,b:32},pw=W-m.l-m.r,ph=H-m.t-m.b;
+  const max=dragMax||Math.max(...S.G)*1.2,ticks=nice(0,max,4),top=ticks[ticks.length-1];
+  const Y=v=>m.t+(1-v/top)*ph,slot=pw/T,bw=Math.min(80,Math.max(2,slot-2));
+  let h='';
+  ticks.forEach(v=>{h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`});
+  for(let t=0;t<T;t++){let b=0;const x=m.l+t*slot+(slot-bw)/2;
+    R.Gk.forEach((r,k)=>{const y1=Y(b+r[t]),y0=Y(b);h+=`<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0,y0-y1-(k<K-1?2:0))}" fill="${K>1?CAT[k]:'var(--acc)'}" rx="${k===K-1?Math.min(4,bw/3):0}"/>`;b+=r[t];});}
+  const step=T>12?(W<520?6:3):1;
+  for(let t=0;t<T;t+=step)h+=`<text x="${m.l+(t+.5)*slot}" y="${H-10}" text-anchor="middle">${T===24?t:(T===1?'All periods':t+1)}</text>`;
+  h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mute)"/>`;
+  s.innerHTML=h;
+  const at=e=>{const r=s.getBoundingClientRect();return{t:Math.max(0,Math.min(T-1,Math.floor((e.clientX-r.left-m.l)/slot))),v:Math.max(top*.01,(1-(e.clientY-r.top-m.t)/ph)*top)}};
+  el.onpointerdown=e=>{dragging=true;dragMax=top;s.setPointerCapture(e.pointerId);const a=at(e);S.G[a.t]=Math.min(a.v,top);S.key=null;update();};
+  el.onpointermove=e=>{const a=at(e);if(dragging){S.G[a.t]=Math.min(a.v,top);update();}
+    tip.innerHTML=`<b>${esc(T===1?'All periods':hr(a.t))}</b><br>${R.Gk.map((r,k)=>(K>1?'Company '+(k+1)+': ':'')+'<b>'+fmt(r[a.t])+' kW</b>').join('<br>')}`;
+    tip.style.display='block';const x=m.l+(a.t+.5)*slot,tw=tip.offsetWidth;tip.style.left=(x+14+tw>W?x-14-tw:x+14)+'px';tip.style.top=m.t+'px';};
+  el.onpointerup=el.onpointercancel=()=>{if(dragging){dragging=false;dragMax=null;save();redraw();}};
+  el.onpointerleave=()=>{tip.style.display='none'};
+}
+
+/* ---------- page ---------- */
+const figs={};
+function redraw(){Object.values(figs).forEach(f=>f())}
+const leg=(id,items)=>{$(id).innerHTML=items.map(([n,c,d])=>`<span><i style="background:${c}${d?';opacity:.55':''}"></i>${esc(n)}</span>`).join('')};
+let A,AE;
+
+function update(){
+  R=solve(S);
+  const cur=S.cur,T=R.T,K=R.K;
+  document.querySelectorAll('.cur').forEach(e=>e.textContent=cur);
+  document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===S.key));
+  const tot=sum(R.pay),pmin=Math.min(...R.P.flat()),pmax=Math.max(...R.P.flat());
+  let head,k4;
+  if(R.refPay){const rt=sum(R.refPay),sv=1-tot/rt,rn=S.label;
+    head=sv>=0?`Equilibrium prices cut consumer payments ${fmt(sv*100,1)}% below ${rn}`:`Equilibrium prices raise consumer payments ${fmt(-sv*100,1)}% above ${rn}`;
+    k4=[[fmt(tot)+' '+cur,'Paid at equilibrium'],[fmt(rt)+' '+cur,'Paid at '+rn+' prices'],[fmt(R.B)+' '+cur,'Budget per consumer'],[fmt(pmin)+'–'+fmt(pmax),'Price range, '+cur+'/kWh']];
+  }else{const rev=R.P.map((r,k)=>sum(r.map((p,t)=>p*R.Gk[k][t])));
+    head=K>1?`The largest supplier charges least: ${fmt(Math.min(...R.P.map(r=>Math.min(...r))))} vs ${fmt(pmax)} ${cur}/kWh`:`The market clears ${fmt(sum(S.G))} kW for ${fmt(tot)} ${cur}`;
+    k4=[[fmt(tot)+' '+cur,'Total consumer payments'],[fmt(Math.max(...rev))+' '+cur,'Largest company revenue'],[fmt(R.B)+' '+cur,'Average budget'],[fmt(pmin)+'–'+fmt(pmax),'Price range, '+cur+'/kWh']];}
+  $('head').textContent=head;
+  $('subline').textContent=`${S.label||'Custom data'}: ${R.N.toLocaleString('en')} consumers, ${K} ${K>1?'companies':'company'}, ${T} ${T>1?'periods':'period'}. Closed-form Stackelberg equilibrium; every period clears its full supply.`;
+  $('kpis').innerHTML=k4.map(([b,s])=>`<div class="kpi"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
+  // controls
+  $('iN').value=S.N;
+  document.querySelectorAll('#iK button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.k===K));
+  $('sharesBox').style.display=K>1?'':'none';
+  if(document.activeElement?.parentElement?.id!=='shares')$('shares').innerHTML=K>1?S.shares.map((w,k)=>`<input type="number" aria-label="Company ${k+1} share" id="sh${k}" min="0" step="1" value="${w}" style="border-left:4px solid ${CAT[k]}">`).join(''):'';
+  document.querySelectorAll('#iBm button').forEach(b=>b.setAttribute('aria-pressed',(S.bMode==='thm'&&S.ref?'thm':'set')===b.dataset.m));
+  $('iBm').querySelector('[data-m=thm]').disabled=!S.ref;
+  if(document.activeElement!==$('iB'))$('iB').value=+R.B.toFixed(3);
+  $('iB').disabled=S.bMode==='thm'&&!!S.ref;
+  const spMax=Math.max(R.B/2,1e-6);$('iSp').value=Math.round(Math.min(1,S.spread/spMax)*100);
+  $('spv').textContent=S.spread>0?'±'+fmt(2*S.spread)+' '+cur:'none';
+  $('groups').textContent=S.spread>0?'Group budgets: '+R.groups.map(g=>fmt(g)).join(', ')+' '+cur:'All consumers share the same budget';
+  const w=$('warn');w.style.display=R.minD<0?'block':'none';
+  w.textContent='The lowest-budget group would need negative demand in some periods, so the closed form no longer holds for them. Raise budgets or narrow the spread.';
+  // legends
+  const multi=K>1;
+  $('ptitle').textContent=T===1?'Equilibrium price by company':'Equilibrium price by hour';
+  leg('pleg',[...(multi?R.P.map((_,k)=>['Company '+(k+1),CAT[k]]):[['Stackelberg equilibrium','var(--acc)']]),...(S.ref&&T>1?[[S.label+' tariff','var(--ink)']]:[])]);
+  leg('gleg',multi?R.P.map((_,k)=>['Company '+(k+1),CAT[k]]):[]);
+  $('dnote').textContent=T===1?'Total demand per consumer, by budget group':'Average consumer, summed over companies'+(S.spread>0?'; thin lines are the lowest and highest budget groups':'');
+  leg('dleg',[]);
+  $('ytitle').textContent=T===1?'Revenue by company':'Cumulative consumer payments';
+  $('ynote').textContent=R.refPay&&T>1?`Same hourly consumption priced at both tariffs. Green where equilibrium is cheaper.`:(T===1?'Each company earns price × supply':'Running total over the day');
+  leg('yleg',R.refPay&&T>1?[['Equilibrium','var(--acc)'],[S.label,'var(--ink)']]:[]);
+  // algorithm
+  const d=delta(S.dpos??Math.round(10*Math.log10(Math.max(S.delta,1))));
+  S.delta=d;$('iD').value=d===0?0:Math.round(10*Math.log10(d));$('dv').textContent=d.toLocaleString('en');
+  $('iP0').value=S.p0;$('iIt').value=S.iters;$('itv').textContent=S.iters;
+  A=iterate(R.Gk,R.N,R.SB,d,S.p0,S.iters,R.P);
+  const hit=A.err.findIndex(e=>e<1e-3);
+  $('astat').textContent=A.fail?`With δ = ${d.toLocaleString('en')} the prices blow up at iteration ${A.fail}. Increase δ.`:hit>=0?`Within 0.1% of equilibrium after ${hit} iteration${hit===1?'':'s'} at δ = ${d.toLocaleString('en')}`:`Still ${fmt(A.err[A.err.length-1]*100,2)}% from equilibrium after ${S.iters} iterations. Try a smaller δ or more iterations.`;
+  const ds=[...new Set([0,100,1000,10000,d])].sort((a,b)=>a-b);
+  AE=ds.map(x=>({d:x,e:x===d?A.err:iterate(R.Gk,R.N,R.SB,x,S.p0,S.iters,R.P).err}));
+  leg('eleg',AE.map((x,i)=>['δ = '+x.d.toLocaleString('en')+(x.d===d?' (set)':''),ECOL[i]]));
+  const nl=K*T;
+  $('cnote').textContent=nl<=4?'Each line is one company; dashes mark its equilibrium price':`All ${nl} company-period prices; dashes mark the range of equilibrium prices`;
+  leg('cleg',nl<=4&&K>1?R.Gk.map((_,k)=>['Company '+(k+1),CAT[k]]):[]);
+  $('tG').value===''&&($('tG').value=S.G.map(v=>+v.toFixed(3)).join(', '));
+  save();redraw();
+}
+
+figs.p=()=>{const el=$('fPrice');
+  if(R.T===1)return barRows(el,R.P.map((r,k)=>({n:'Company '+(k+1),v:r[0],c:CAT[k]})),v=>fmt(v)+' '+S.cur);
+  const ser=R.K>1?R.P.map((r,k)=>({n:'Company '+(k+1),v:r,c:CAT[k],lab:true})):[{n:'Equilibrium',v:R.P[0],c:'var(--acc)',w:3,lab:true}];
+  if(S.ref)ser.push({n:S.label,v:S.ref,c:'var(--ink)',lab:true});
+  lineChart(el,{n:R.T,series:ser,yf:v=>fmt(v),tf:v=>fmt(v)+' '+S.cur+'/kWh',xt:nw=>R.T===24?[0,3,6,9,12,15,18,21].filter((_,i)=>!nw||i%2===0):[...Array(R.T).keys()].filter(i=>i%Math.ceil(R.T/(nw?4:8))===0),xl:(i,full)=>R.T===24?(full?hr(i):String(i)):String(i+1),rw:110});};
+figs.g=()=>powChart($('fPow'));
+figs.d=()=>{const el=$('fDem');
+  if(R.T===1)return barRows(el,R.groups.map((b,i)=>({n:'Budget '+fmt(b),v:R.dem(b)[0],c:'var(--acc)'})).reverse(),v=>fmt(v)+' kWh');
+  const ser=[{n:'Average',v:R.dem(R.B),c:'var(--acc)',w:2.5}];
+  if(S.spread>0)ser.push({n:'Lowest budget',v:R.dem(R.groups[0]),c:'var(--acc)',w:1.2,op:.5},{n:'Highest budget',v:R.dem(R.groups[4]),c:'var(--acc)',w:1.2,op:.5});
+  lineChart(el,{n:R.T,series:ser,yf:v=>fmt(v),tf:v=>fmt(v)+' kWh',xt:nw=>R.T===24?[0,6,12,18]:[0,R.T-1],xl:(i,f)=>R.T===24?(f?hr(i):String(i)):String(i+1)});};
+figs.y=()=>{const el=$('fPay');
+  if(R.T===1)return barRows(el,R.P.map((r,k)=>({n:'Company '+(k+1),v:r[0]*R.Gk[k][0],c:CAT[k]})),v=>fmt(v)+' '+S.cur);
+  const cum=a=>{let c=0;return a.map(v=>c+=v)};
+  const a={n:'Equilibrium',v:cum(R.pay),c:'var(--acc)',w:2.5};const ser=[a];let fill=null;
+  if(R.refPay){const b={n:S.label,v:cum(R.refPay),c:'var(--ink)'};ser.push(b);fill=[a,b];}
+  lineChart(el,{n:R.T,series:ser,fill,zero:true,yf:v=>fmt(v),tf:v=>fmt(v)+' '+S.cur,xt:nw=>R.T===24?[0,6,12,18]:[0,R.T-1],xl:(i,f)=>R.T===24?(f?'Through '+hr(i):String(i)):String(i+1),
+    tip:i=>ser.map(x=>`${esc(x.n)}: <b>${fmt(x.v[i])} ${S.cur}</b>`).join('<br>')+(fill?`<br>Saved so far: <b>${fmt(fill[1].v[i]-fill[0].v[i])} ${S.cur}</b>`:'')});};
+figs.c=()=>{const nl=R.K*R.T,ser=[],n=A.err.length;
+  A.H.forEach((r,k)=>r.forEach((h,t)=>ser.push({n:R.T===1?'Company '+(k+1):hr(t),v:h,c:nl<=4?(nl>1?CAT[k]:'var(--acc)'):'var(--acc)',w:nl<=4?2:1.2,op:nl<=4?1:.4,notip:nl>4})));
+  const ps=R.P.flat();
+  if(nl<=4)R.P.forEach((r,k)=>r.forEach(p=>ser.push({n:'Target',v:Array(n).fill(p),c:nl>1?CAT[k]:'var(--acc)',w:1,dash:true,notip:true})));
+  else ser.push({n:'Lowest target',v:Array(n).fill(Math.min(...ps)),c:'var(--ink)',w:1,dash:true,notip:true},{n:'Highest target',v:Array(n).fill(Math.max(...ps)),c:'var(--ink)',w:1,dash:true,notip:true});
+  lineChart($('fConv'),{n,series:ser,yf:v=>fmt(v),tf:v=>fmt(v)+' '+S.cur+'/kWh',xt:nw=>nice(0,n-1,nw?3:5).filter(v=>v<n),xl:(i,f)=>f?'Iteration '+i:String(i),
+    tip:nl>4?(i=>{const v=A.H.flatMap(r=>r.map(h=>h[i]));return `Prices ${fmt(Math.min(...v))}–${fmt(Math.max(...v))} ${S.cur}/kWh<br>Gap to equilibrium: <b>${fmt(A.err[i]*100,3)}%</b>`}):null});};
+const ECOL=['var(--c1)','var(--c2)','var(--c3)','var(--c4)','var(--ink)'];
+figs.e=()=>{const n=Math.max(...AE.map(x=>x.e.length)),d=S.delta;
+  const ser=AE.map((x,i)=>({n:'δ = '+x.d.toLocaleString('en')+(x.d===d?' (set)':''),v:[...x.e.map(v=>Math.max(v,1e-12)),...Array(n-x.e.length).fill(NaN)],c:ECOL[i],w:x.d===d?3:1.5}));
+  lineChart($('fErr'),{n,series:ser,log:true,rw:110,xt:nw=>nice(0,n-1,nw?3:5).filter(v=>v<n),xl:(i,f)=>f?'Iteration '+i:String(i),tf:v=>Number.isFinite(v)?(v*100<1e-4?'<0.0001%':fmt(v*100,v*100<0.01?6:3)+'%'):'stopped'});};
+
+['fPrice','fPow','fDem','fPay','fConv','fErr'].forEach((id,i)=>{const ro=new ResizeObserver(()=>{if(R)figs['pgdyce'[i]]()});ro.observe($(id))});
+
+/* ---------- events ---------- */
+$('presets').onclick=e=>{const p=e.target.closest('button');if(!p)return;load(p.dataset.p);$('tG').value='';$('tP').value=S.ref?S.ref.join(', '):'';$('perr').textContent='';update();};
+$('reset').onclick=()=>{load(S.key||'ecogrid');$('tG').value='';update();};
+$('iN').onchange=e=>{const v=Math.round(+e.target.value);if(v>=1){S.N=v;update();}else e.target.value=S.N;};
+$('iK').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=+b.dataset.k,d=[36,16,5,2];
+  S.shares=Array.from({length:k},(_,i)=>S.shares[i]??d[i]);if(k===1)S.shares=[1];update();};
+$('shares').oninput=e=>{const k=+e.target.id.slice(2),v=+e.target.value;if(v>0){S.shares[k]=v;update();}};
+$('iBm').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.m==='set')S.bMean=+R.B.toFixed(3);S.bMode=b.dataset.m;update();};
+$('iB').oninput=e=>{const v=+e.target.value;if(v>0){S.bMode='set';S.bMean=v;update();}};
+$('iSp').oninput=e=>{S.spread=+e.target.value/100*R.B/2;update();};
+$('iD').oninput=e=>{S.dpos=+e.target.value;update();delete S.dpos;};
+$('iP0').onchange=e=>{const v=+e.target.value;if(v>0){S.p0=v;update();}};
+$('iIt').oninput=e=>{S.iters=+e.target.value;update();};
+const parse=s=>s.trim()?s.split(/[\s,;]+/).filter(Boolean).map(Number):[];
+$('apply').onclick=()=>{const g=parse($('tG').value),p=parse($('tP').value),er=$('perr');
+  if(!g.length||g.length>168||g.some(v=>!(v>0)))return er.textContent='Enter 1 to 168 positive numbers for power.';
+  if(p.length&&(p.length!==g.length||p.some(v=>!(v>0))))return er.textContent=`Reference prices need ${g.length} positive numbers, one per period.`;
+  er.textContent='';S.G=g;S.ref=p.length?p:null;S.key=null;S.label=p.length?'Reference':'Custom data';if(!S.ref)S.bMode='set';update();};
+$('copy').onclick=async()=>{const rows=[['period','power_kW',...R.P.map((_,k)=>'price_company'+(k+1)),...(S.ref?['reference_price']:[]),'demand_per_consumer']];
+  const dm=R.dem(R.B);S.G.forEach((g,t)=>rows.push([t+1,+g.toFixed(4),...R.P.map(r=>+r[t].toFixed(6)),...(S.ref?[S.ref[t]]:[]),+dm[t].toFixed(6)]));
+  try{await navigator.clipboard.writeText(rows.map(r=>r.join(',')).join('\n'));$('perr').textContent='Copied '+S.G.length+' rows.';}catch(e){$('perr').textContent='Copy was blocked by the browser.';}};
+$('tP').value=S.ref?S.ref.join(', '):'';
+update();
+}
+</script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]})"></script>
+</body>
+</html>
