@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Demand response simulator</title>
-<meta name="claude:search" content="An interactive simulator for a multi-period demand response Stackelberg game between electricity companies and consumers. Pick a case study or drag the hourly power availability bars, set budgets and company counts, and see equilibrium prices, demand and consumer payments against real pilot tariffs. A second panel runs the distributed price-update algorithm and charts its convergence. Styled like an engineering datasheet with a cobalt title strip and fine-ruled charts.">
+<meta name="claude:search" content="An interactive simulator for a multi-period demand response Stackelberg game between electricity companies and consumers. Pick a case study or drag the hourly power availability bars, set budgets and company counts, and see equilibrium prices, demand and consumer payments against real pilot tariffs. Further panels show how prices, revenue and utility change as the day is split into 1 to 50 periods, and run the distributed price-update algorithm and charts its convergence. Styled like an engineering datasheet with a cobalt title strip and fine-ruled charts.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
@@ -72,6 +72,7 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:44px}
 .warn{border-left:3px solid var(--bad);padding:6px 10px;font-size:14px;display:none;margin-top:8px}
 .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;margin-top:20px}
 .zone{background:var(--zone)}
+.per{border-top:1px solid var(--line)}
 h2{font-size:clamp(26px,3vw,34px);margin-bottom:8px}
 .algo{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2fr) minmax(0,2fr);gap:20px;margin-top:18px}
 #astat{font:600 18px/1.35 "Space Grotesk",sans-serif;margin:0}
@@ -130,6 +131,19 @@ a{color:var(--acc)}
       <div class="fig s" id="fDem"><svg role="img" aria-label="Demand per consumer"></svg><div class="rows"></div><div class="tip"></div></div></div>
     <div class="pn"><h3 id="ytitle">Cumulative consumer payments</h3><p class="note" id="ynote"></p><div class="leg" id="yleg"></div>
       <div class="fig s" id="fPay"><svg role="img" aria-label="Cumulative payments"></svg><div class="rows"></div><div class="tip"></div></div></div>
+  </div>
+</div></section>
+
+<section class="band per"><div class="in">
+  <h2 id="thead">Number of periods</h2>
+  <p class="sub" style="margin-top:0" id="tsub"></p>
+  <div class="three">
+    <div class="pn"><h3>Price per period</h3><p class="note">Equilibrium price each company charges in every period</p><div class="leg" id="tleg1"></div>
+      <div class="fig s" id="fTP"><svg role="img" aria-label="Price by number of periods"></svg><div class="tip"></div></div></div>
+    <div class="pn"><h3>Revenue by company</h3><p class="note">Over the whole horizon; together they always equal total budget</p><div class="leg" id="tleg2"></div>
+      <div class="fig s" id="fTR"><svg role="img" aria-label="Revenue by number of periods"></svg><div class="tip"></div></div></div>
+    <div class="pn"><h3>Consumer utility</h3><p class="note" id="tnote3"></p><div class="leg" id="tleg3"></div>
+      <div class="fig s" id="fTU"><svg role="img" aria-label="Consumer utility by number of periods"></svg><div class="tip"></div></div></div>
   </div>
 </div></section>
 
@@ -291,6 +305,7 @@ function lineChart(el,o){
   if(lab.length&&!narrow){const L=lab.map(x=>{let i=x.v.length-1;while(i>0&&!Number.isFinite(x.v[i]))i--;return{x,y:Y(x.v[i])}}).sort((a,b)=>a.y-b.y);
     for(let i=1;i<L.length;i++)if(L[i].y-L[i-1].y<16)L[i].y=L[i-1].y+16;
     L.forEach(l=>{h+=`<text class="lb" x="${W-m.r+8}" y="${l.y+4}">${esc(l.x.n)}</text>`});}
+  if(o.mark!=null&&o.mark<n){h+=`<line x1="${X(o.mark)}" x2="${X(o.mark)}" y1="${m.t}" y2="${m.t+ph}" stroke="var(--ink)" stroke-dasharray="2 4"/><text x="${X(o.mark)+(X(o.mark)>W-m.r-60?-6:6)}" y="${m.t+12}" text-anchor="${X(o.mark)>W-m.r-60?'end':'start'}">now</text>`}
   h+=`<line id="gd" y1="${m.t}" y2="${m.t+ph}" stroke="var(--mute)" stroke-dasharray="3 3" visibility="hidden"/>`;
   s.innerHTML=h;
   const gd=s.querySelector('#gd');
@@ -333,8 +348,19 @@ function powChart(el){
 /* ---------- page ---------- */
 const figs={};
 function redraw(){Object.values(figs).forEach(f=>f())}
-const leg=(id,items)=>{$(id).innerHTML=items.map(([n,c,d])=>`<span><i style="background:${c}${d?';opacity:.55':''}"></i>${esc(n)}</span>`).join('')};
-let A,AE;
+const leg=(id,items)=>{$(id).innerHTML=items.map(([n,c,d])=>`<span><i style="background:${c}${d?';opacity:'+d:''}"></i>${esc(n)}</span>`).join('')};
+let A,AE,TS;
+const TMAX=50;
+function sweep(){
+  const K=R.K,N=R.N,E=sum(S.G),sh=sum(S.shares)||1,out={P:[],Rev:[],U:R.groups.map(()=>[])};
+  for(let T=1;T<=TMAX;T++){
+    const Gk=S.shares.map(w=>w/sh*E/T),den=K*T-T*sum(Gk.map(g=>N/(g+N)));
+    const p=Gk.map(g=>R.SB/(g+N)/den),SP=T*sum(p);
+    out.P.push(p);out.Rev.push(p.map((x,k)=>T*x*Gk[k]));
+    R.groups.forEach((b,j)=>out.U[j].push(T*sum(p.map(x=>Math.log((b+SP)/(K*T*x))))));
+  }
+  return out;
+}
 
 function update(){
   R=solve(S);
@@ -389,6 +415,15 @@ function update(){
   const nl=K*T;
   $('cnote').textContent=nl<=4?'Each line is one company; dashes mark its equilibrium price':`All ${nl} company-period prices; dashes mark the range of equilibrium prices`;
   leg('cleg',nl<=4&&K>1?R.Gk.map((_,k)=>['Company '+(k+1),CAT[k]]):[]);
+  TS=sweep();
+  const curT=T<=TMAX?T-1:null;
+  if(K>1){const g=a=>Math.max(...a)/Math.min(...a);$('thead').textContent=`More periods shrink the price gap between companies from ${fmt(g(TS.P[0]),1)}× to ${fmt(g(TS.P[TMAX-1]),1)}×`;}
+  else{const u=TS.U[2];$('thead').textContent=`More periods raise consumer utility from ${fmt(u[0])} to ${fmt(u[TMAX-1])} for the same spending`;}
+  $('tsub').textContent=`The same ${fmt(sum(S.G))} kW of total supply, split evenly over 1 to ${TMAX} periods, with ${R.N.toLocaleString('en')} consumers, ${K} ${K>1?'companies':'company'} and budgets fixed at their current values (${fmt(R.B)} ${cur} on average).`+(curT!=null?` The dotted line marks the current ${T} ${T>1?'periods':'period'}.`:'');
+  leg('tleg1',K>1?R.P.map((_,k)=>['Company '+(k+1),CAT[k]]):[]);
+  leg('tleg2',K>1?R.P.map((_,k)=>['Company '+(k+1),CAT[k]]):[]);
+  $('tnote3').textContent=S.spread>0?'Total utility over the horizon, one line per budget group':'Total utility of each consumer over the horizon';
+  leg('tleg3',S.spread>0?R.groups.map((b,j)=>['Budget '+fmt(b)+' '+cur,'var(--acc)',.3+.175*j]):[]);
   $('tG').value===''&&($('tG').value=S.G.map(v=>+v.toFixed(3)).join(', '));
   save();redraw();
 }
@@ -423,7 +458,13 @@ figs.e=()=>{const n=Math.max(...AE.map(x=>x.e.length)),d=S.delta;
   const ser=AE.map((x,i)=>({n:'δ = '+x.d.toLocaleString('en')+(x.d===d?' (set)':''),v:[...x.e.map(v=>Math.max(v,1e-12)),...Array(n-x.e.length).fill(NaN)],c:ECOL[i],w:x.d===d?3:1.5}));
   lineChart($('fErr'),{n,series:ser,log:true,rw:110,xt:nw=>nice(0,n-1,nw?3:5).filter(v=>v<n),xl:(i,f)=>f?'Iteration '+i:String(i),tf:v=>Number.isFinite(v)?(v*100<1e-4?'<0.0001%':fmt(v*100,v*100<0.01?6:3)+'%'):'stopped'});};
 
-['fPrice','fPow','fDem','fPay','fConv','fErr'].forEach((id,i)=>{const ro=new ResizeObserver(()=>{if(R)figs['pgdyce'[i]]()});ro.observe($(id))});
+const tx={n:TMAX,xt:nw=>nw?[0,24,49]:[0,9,19,29,39,49],xl:(i,f)=>f?'T = '+(i+1):String(i+1)};
+const curT=()=>R.T<=TMAX?R.T-1:null;
+figs.a=()=>lineChart($('fTP'),{...tx,mark:curT(),series:R.P.map((_,k)=>({n:'Company '+(k+1),v:TS.P.map(p=>p[k]),c:R.K>1?CAT[k]:'var(--acc)',w:2.5})),yf:v=>fmt(v),tf:v=>fmt(v)+' '+S.cur+'/kWh'});
+figs.b=()=>lineChart($('fTR'),{...tx,mark:curT(),zero:true,series:R.P.map((_,k)=>({n:'Company '+(k+1),v:TS.Rev.map(r=>r[k]),c:R.K>1?CAT[k]:'var(--acc)',w:2.5})),yf:v=>fmt(v),tf:v=>fmt(v)+' '+S.cur});
+figs.h=()=>{const gs=S.spread>0?[0,1,2,3,4]:[2];
+  lineChart($('fTU'),{...tx,mark:curT(),series:gs.map(j=>({n:'Budget '+fmt(R.groups[j])+' '+S.cur,v:TS.U[j],c:'var(--acc)',w:2.5,op:S.spread>0?.3+.175*j:1})).reverse(),yf:v=>fmt(v),tf:v=>fmt(v)});};
+['fPrice','fPow','fDem','fPay','fConv','fErr','fTP','fTR','fTU'].forEach((id,i)=>{const ro=new ResizeObserver(()=>{if(R)figs['pgdyceabh'[i]]()});ro.observe($(id))});
 
 /* ---------- events ---------- */
 $('presets').onclick=e=>{const p=e.target.closest('button');if(!p)return;load(p.dataset.p);$('tG').value='';$('tP').value=S.ref?S.ref.join(', '):'';$('perr').textContent='';update();};
